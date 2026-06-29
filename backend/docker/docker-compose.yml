@@ -1,0 +1,63 @@
+version: "3.9"
+
+# NOTE: The canonical Docker setup is in the top-level docker/ directory.
+# This file is kept for convenience when running from the backend/ directory.
+# For full multi-service setup (including frontend), use: docker compose -f ../docker/docker-compose.yml up
+
+services:
+  # ─── Neo4j with dual databases (cost_kg + infra_kg) ───────────────────────
+  neo4j:
+    build:
+      context: .
+      dockerfile: Dockerfile.neo4j
+    ports:
+      - "7474:7474"   # Neo4j Browser
+      - "7687:7687"   # Bolt protocol
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-driftly_dev}
+      - NEO4J_PLUGINS=["apoc"]
+      - NEO4J_dbms_memory_heap_initial__size=256m
+      - NEO4J_dbms_memory_heap_max__size=512m
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    networks:
+      - driftly-net
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "${NEO4J_PASSWORD:-driftly_dev}", "RETURN 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ─── Backend (FastAPI + LangGraph) ────────────────────────────────────────
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    ports:
+      - "8000:8000"
+    environment:
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-driftly_dev}
+      - NEO4J_COST_DB=cost_kg
+      - NEO4J_INFRA_DB=infra_kg
+      - QWEN_API_KEY=${QWEN_API_KEY}
+      - QWEN_API_BASE=${QWEN_API_BASE:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
+      - QWEN_MODEL=${QWEN_MODEL:-qwen-plus}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    networks:
+      - driftly-net
+    restart: unless-stopped
+
+networks:
+  driftly-net:
+    driver: bridge
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
