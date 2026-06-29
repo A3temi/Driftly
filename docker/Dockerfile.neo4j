@@ -1,0 +1,14 @@
+FROM neo4j:5
+
+# Enable APOC plugin
+ENV NEO4J_PLUGINS=["apoc"]
+
+# Default auth (overridable via docker-compose environment)
+ENV NEO4J_AUTH=neo4j/driftly_dev
+
+# Neo4j 5.x supports multiple databases by default.
+# We create the cost_kg and infra_kg databases on first startup.
+COPY neo4j-init.sh /docker-entrypoint-initdb.d/neo4j-init.sh
+RUN chmod +x /docker-entrypoint-initdb.d/neo4j-init.sh
+
+EXPOSE 7474 7687
